@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Activity,
@@ -19,7 +19,6 @@ import {
 } from "../utils/api";
 
 export default function Dashboard() {
-
   const [stats, setStats] = useState({
     total_flows: 0,
     benign_count: 0,
@@ -30,14 +29,23 @@ export default function Dashboard() {
 
   const [backendStatus, setBackendStatus] = useState("Checking...");
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
 
-  // Fetch real dashboard data
-  async function loadDashboard() {
+  const requestInProgress = useRef(false);
+
+  // Load real dashboard statistics
+  async function loadDashboard(manual = false) {
+    if (requestInProgress.current) return;
+
+    requestInProgress.current = true;
+
+    if (manual) {
+      setIsRefreshing(true);
+    }
 
     try {
-
       const health = await checkHealth();
 
       if (health.status !== "healthy") {
@@ -48,12 +56,24 @@ export default function Dashboard() {
 
       const response = await getStats();
 
-      setStats(response);
+      if (!response || typeof response !== "object") {
+        throw new Error("Invalid statistics received from backend.");
+      }
+
+      setStats({
+        total_flows: Number(response.total_flows || 0),
+        benign_count: Number(response.benign_count || 0),
+        ddos_count: Number(response.ddos_count || 0),
+        average_confidence: Number(response.average_confidence || 0),
+        history: Array.isArray(response.history)
+          ? response.history
+          : []
+      });
+
       setError("");
       setLastUpdated(new Date());
 
     } catch (err) {
-
       setBackendStatus("Offline");
 
       setError(
@@ -61,15 +81,14 @@ export default function Dashboard() {
       );
 
     } finally {
-
+      requestInProgress.current = false;
       setLoading(false);
-
+      setIsRefreshing(false);
     }
   }
 
-  // Automatic dashboard refresh
+  // Initial load and automatic refresh every 3 seconds
   useEffect(() => {
-
     loadDashboard();
 
     const timer = setInterval(() => {
@@ -77,11 +96,10 @@ export default function Dashboard() {
     }, 3000);
 
     return () => clearInterval(timer);
-
   }, []);
 
-  // Calculate percentages
-  const total = stats.total_flows || 0;
+  // Calculate traffic percentages
+  const total = stats.total_flows;
 
   const benignPercentage = total > 0
     ? (stats.benign_count / total) * 100
@@ -92,30 +110,35 @@ export default function Dashboard() {
     : 0;
 
   const confidencePercentage =
-    (stats.average_confidence || 0) * 100;
+    stats.average_confidence <= 1
+      ? stats.average_confidence * 100
+      : stats.average_confidence;
 
-  // Convert backend history into PredictionLog format
-  const predictions = (stats.history || []).map(
-    (item, index) => ({
-      id: item.id || index,
-      time: item.time,
-      port: item.port ?? 0,
-      packets: item.packets ?? 0,
-      result: item.prediction === "ddos"
-        ? "DDoS"
-        : "Benign",
-      confidence: Number(item.confidence || 0) * 100,
-      model: item.model
-    })
-  );
+  // Convert history into PredictionLog format
+  const predictions = stats.history.map((item, index) => ({
+    id: item.id ?? index,
+    time: item.time || "Unknown",
+    port: item.port ?? 0,
+    packets: item.packets ?? 0,
 
-  // Prepare chart data from actual prediction history
-  const traffic = [...(stats.history || [])]
+    result: item.prediction?.toLowerCase() === "ddos"
+      ? "DDoS"
+      : "Benign",
+
+    confidence: item.confidence <= 1
+      ? Number(item.confidence || 0) * 100
+      : Number(item.confidence || 0),
+
+    model: item.model || "Unknown"
+  }));
+
+  // Prepare chart data from real prediction history
+  const traffic = [...stats.history]
     .reverse()
     .map((item) => ({
-      time: item.time,
-      benign: item.prediction === "benign" ? 1 : 0,
-      ddos: item.prediction === "ddos" ? 1 : 0
+      time: item.time || "Unknown",
+      benign: item.prediction?.toLowerCase() === "benign" ? 1 : 0,
+      ddos: item.prediction?.toLowerCase() === "ddos" ? 1 : 0
     }));
 
   if (traffic.length === 0) {
@@ -126,12 +149,15 @@ export default function Dashboard() {
     });
   }
 
-  const activeModel = stats.history?.[0]?.model || "model_b";
+  const activeModel =
+    stats.history.length > 0
+      ? stats.history[0].model || "model_b"
+      : "model_b";
 
   return (
     <div className="page-content">
 
-      {/* Header */}
+      {/* Dashboard Header */}
       <div className="welcome-section">
 
         <div>
@@ -145,16 +171,20 @@ export default function Dashboard() {
 
         <button
           className="sample-button"
-          onClick={loadDashboard}
-          disabled={loading}
+          onClick={() => loadDashboard(true)}
+          disabled={isRefreshing || loading}
         >
-          <RefreshCw size={15} />
-          {loading ? "Refreshing..." : "Refresh"}
+          <RefreshCw
+            size={15}
+            className={isRefreshing ? "spin" : ""}
+          />
+
+          {isRefreshing ? "Refreshing..." : "Refresh"}
         </button>
 
       </div>
 
-      {/* Backend status */}
+      {/* Backend Status */}
       <div className="model-source">
 
         <span
@@ -181,11 +211,13 @@ export default function Dashboard() {
 
       </div>
 
-      {/* Error message */}
+      {/* Error Message */}
       {error && (
         <div className="error-message">
           <strong>Backend Connection Error</strong>
+
           <p>{error}</p>
+
           <small>
             Make sure your FastAPI backend is running
             on port 8000.
@@ -193,12 +225,12 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Statistics */}
+      {/* Statistics Cards */}
       <div className="stats-grid">
 
         <StatCard
           title="Total Flows Analyzed"
-          value={stats.total_flows.toLocaleString()}
+          value={total.toLocaleString()}
           subtitle="Real predictions recorded"
           icon={Activity}
           color="blue"
@@ -230,7 +262,7 @@ export default function Dashboard() {
 
       </div>
 
-      {/* Charts and summary */}
+      {/* Chart and Traffic Summary */}
       <div className="dashboard-grid">
 
         <LiveChart data={traffic} />
@@ -253,7 +285,7 @@ export default function Dashboard() {
             <div
               className="progress-green"
               style={{
-                width: `${benignPercentage}%`
+                width: `${Math.min(benignPercentage, 100)}%`
               }}
             />
           </div>
@@ -270,7 +302,7 @@ export default function Dashboard() {
             <div
               className="progress-red"
               style={{
-                width: `${ddosPercentage}%`
+                width: `${Math.min(ddosPercentage, 100)}%`
               }}
             />
           </div>
@@ -279,7 +311,7 @@ export default function Dashboard() {
 
           <div className="summary-item">
             <span>Total predictions</span>
-            <strong>{total}</strong>
+            <strong>{total.toLocaleString()}</strong>
           </div>
 
           <div className="summary-item">
@@ -289,6 +321,7 @@ export default function Dashboard() {
 
           <div className="summary-item">
             <span>Latest model</span>
+
             <strong>
               {activeModel.toUpperCase()}
             </strong>
@@ -303,9 +336,10 @@ export default function Dashboard() {
 
       </div>
 
-      {/* Recent prediction history */}
+      {/* Recent Prediction History */}
       <PredictionLog predictions={predictions} />
 
+      {/* Empty State */}
       {total === 0 && !error && !loading && (
         <div className="panel">
           <h3>No predictions recorded yet</h3>
@@ -315,6 +349,13 @@ export default function Dashboard() {
             analyze some network traffic, and return here.
             Your actual results will appear automatically.
           </p>
+        </div>
+      )}
+
+      {/* Initial Loading State */}
+      {loading && (
+        <div className="panel">
+          <p>Loading dashboard statistics...</p>
         </div>
       )}
 
