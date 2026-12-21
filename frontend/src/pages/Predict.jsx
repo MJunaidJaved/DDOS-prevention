@@ -1,12 +1,5 @@
 
 import { useState } from "react";
-import {
-  Activity,
-  RotateCcw,
-  ShieldCheck,
-  ShieldAlert
-} from "lucide-react";
-
 import { sampleBenign, sampleDdos } from "../utils/sampleData";
 import { predictFlow } from "../utils/api";
 import { MODEL_FEATURES, MODEL_DETAILS } from "../utils/featureConfig";
@@ -121,21 +114,22 @@ export default function Predict() {
   const isAttack =
     result?.prediction.toLowerCase().includes("ddos");
 
-  return (
-    <div className="page-content">
+  const confidencePct = result && Number.isFinite(Number(result.confidence))
+    ? Number(result.confidence) * 100
+    : null;
 
-      <div className="welcome-section">
+  return (
+    <div className="page">
+
+      <header className="page-head">
         <div>
-          <h2>Single Prediction</h2>
+          <h1>One flow</h1>
           <p>
-            Analyze individual network flows using machine learning.
+            Enter the flow features by hand or start from a sample, then
+            classify it with {MODEL_DETAILS[model].name}.
           </p>
         </div>
-
-        <span className="demo-tag">
-          {MODEL_DETAILS[model].name.toUpperCase()}
-        </span>
-      </div>
+      </header>
 
       <ModelSelector
         model={model}
@@ -143,166 +137,126 @@ export default function Predict() {
         disabled={loading}
       />
 
-      <div className="panel prediction-panel">
+      <div className="workbench">
 
-        <div className="panel-heading">
-          <div>
-            <h3>Network Flow Features</h3>
-            <p>
-              Enter values for {MODEL_DETAILS[model].name}.
-              {" "}{selectedFeatures.length} features required.
-            </p>
+        <form id="flow-form" onSubmit={handlePredict}>
+          <div className="section-title">
+            <h2>Flow features</h2>
+            <span className="aside">{selectedFeatures.length} values</span>
           </div>
 
-          <Activity color="#60A5FA" />
-        </div>
-
-        <div className="sample-buttons">
-
-          <button
-            type="button"
-            className="sample-button benign-sample"
-            onClick={() => loadSample(sampleBenign)}
-            disabled={loading}
-          >
-            <ShieldCheck size={16} />
-            Load Sample Benign
-          </button>
-
-          <button
-            type="button"
-            className="sample-button ddos-sample"
-            onClick={() => loadSample(sampleDdos)}
-            disabled={loading}
-          >
-            <ShieldAlert size={16} />
-            Load Sample DDoS
-          </button>
-
-          <button
-            type="button"
-            className="sample-button reset-button"
-            onClick={resetForm}
-            disabled={loading}
-          >
-            <RotateCcw size={16} />
-            Reset
-          </button>
-
-        </div>
-
-        <form onSubmit={handlePredict}>
-
-          <div className="features-grid">
-
+          <div className="fields">
             {selectedFeatures.map((name) => (
-              <label
-                className="feature-field"
-                key={name}
-              >
+              <label className="field" key={name}>
                 <span>{name}</span>
 
                 <input
                   type="number"
                   step="any"
+                  inputMode="decimal"
                   value={features[name] ?? ""}
-                  onChange={(e) =>
-                    handleChange(name, e.target.value)
-                  }
+                  onChange={(e) => handleChange(name, e.target.value)}
                   required
                   disabled={loading}
                 />
               </label>
             ))}
-
           </div>
-
-          <div className="prediction-actions">
-
-            <button
-              type="submit"
-              className="predict-button"
-              disabled={loading}
-            >
-              {loading
-                ? "Analyzing Traffic..."
-                : "Analyze Network Traffic"}
-            </button>
-
-          </div>
-
         </form>
 
+        <aside className="verdict-panel" aria-label="Classify">
+          <h2>Classify</h2>
+
+          <button
+            type="submit"
+            form="flow-form"
+            className="btn btn-primary"
+            disabled={loading}
+          >
+            {loading ? "Classifying…" : "Classify this flow"}
+          </button>
+
+          <div className="samples">
+            <p className="label">Fill the form with</p>
+
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-quiet"
+                onClick={() => loadSample(sampleBenign)}
+                disabled={loading}
+              >
+                Benign sample
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-quiet"
+                onClick={() => loadSample(sampleDdos)}
+                disabled={loading}
+              >
+                DDoS sample
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="link-btn"
+              onClick={resetForm}
+              disabled={loading}
+            >
+              Reset form
+            </button>
+          </div>
+
+          {error && (
+            <div className="notice is-error" role="alert" style={{ marginTop: "var(--s4)", marginBottom: 0 }}>
+              <strong>Not classified</strong>
+              <p>{error}</p>
+            </div>
+          )}
+
+          {result && (
+            <div
+              className={`reading ${isAttack ? "ddos" : "benign"}`}
+              role="status"
+            >
+              <div className="word">
+                {isAttack ? "DDoS" : "Benign"}
+              </div>
+
+              <div className="conf">
+                {confidencePct !== null
+                  ? `${confidencePct.toFixed(2)}% confidence`
+                  : "Confidence unavailable"}
+              </div>
+
+              {confidencePct !== null && (
+                <div className="meter" aria-hidden="true">
+                  <span style={{ width: `${confidencePct}%` }} />
+                </div>
+              )}
+
+              <dl>
+                <div>
+                  <dt>Model</dt>
+                  <dd>{MODEL_DETAILS[result.model]?.name || result.model}</dd>
+                </div>
+                <div>
+                  <dt>Algorithm</dt>
+                  <dd>{MODEL_DETAILS[result.model]?.algorithm || "Unknown"}</dd>
+                </div>
+              </dl>
+
+              <details>
+                <summary>Raw API response</summary>
+                <pre>{JSON.stringify(result.raw, null, 2)}</pre>
+              </details>
+            </div>
+          )}
+        </aside>
+
       </div>
-
-      {error && (
-        <div className="error-message">
-          <strong>Prediction Error</strong>
-          <p>{error}</p>
-
-          <small>
-            Check that your FastAPI backend is running
-            on localhost:8000.
-          </small>
-        </div>
-      )}
-
-      {result && (
-        <div className="panel result-panel">
-
-          <h3>Prediction Result</h3>
-
-          <div className="result-content">
-
-            <div>
-              <p>Classification</p>
-
-              <h2 className={
-                isAttack ? "red-text" : "green-text"
-              }>
-                {result.prediction.toUpperCase()}
-              </h2>
-            </div>
-
-            <div>
-              <p>Confidence</p>
-
-              <h2>
-                {Number.isFinite(Number(result.confidence))
-                  ? `${(
-                      Number(result.confidence) * 100
-                    ).toFixed(2)}%`
-                  : "Unavailable"}
-              </h2>
-            </div>
-
-          </div>
-
-          <div className="summary-item">
-            <span>Detection Model</span>
-            <strong>
-              {MODEL_DETAILS[result.model]?.name || result.model}
-            </strong>
-          </div>
-
-          <div className="summary-item">
-            <span>Algorithm</span>
-            <strong>
-              {MODEL_DETAILS[result.model]?.algorithm || "Unknown"}
-            </strong>
-          </div>
-
-          <details>
-            <summary>View raw API response</summary>
-
-            <pre>
-              {JSON.stringify(result.raw, null, 2)}
-            </pre>
-          </details>
-
-        </div>
-      )}
-
     </div>
   );
 }

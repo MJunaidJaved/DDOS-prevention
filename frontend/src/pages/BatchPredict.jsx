@@ -1,18 +1,8 @@
 
 import { useRef, useState } from "react";
 
-import {
-  Upload,
-  FileSpreadsheet,
-  X,
-  Play,
-  AlertCircle,
-  CheckCircle,
-  Download
-} from "lucide-react";
-
 import { predictBatch } from "../utils/api";
-import { MODEL_FEATURES } from "../utils/featureConfig";
+import { MODEL_FEATURES, MODEL_DETAILS } from "../utils/featureConfig";
 
 import ModelSelector from "../components/ModelSelector";
 import ResultsTable from "../components/ResultsTable";
@@ -31,6 +21,8 @@ function BatchPredict() {
   const [error, setError] = useState("");
 
   const [results, setResults] = useState(null);
+
+  const [dragging, setDragging] = useState(false);
 
 
   // Select and validate CSV file
@@ -67,6 +59,8 @@ function BatchPredict() {
   function handleDrop(event) {
 
     event.preventDefault();
+
+    setDragging(false);
 
     const droppedFile = event.dataTransfer.files[0];
 
@@ -224,374 +218,163 @@ function BatchPredict() {
   }
 
 
+  const pct = (n) =>
+    results.total_flows > 0
+      ? ` · ${((n / results.total_flows) * 100).toFixed(1)}%`
+      : "";
+
   return (
 
-    <div className="page-content">
+    <div className="page">
 
-      {/* Page heading */}
-
-      <div className="welcome-section">
-
+      <header className="page-head">
         <div>
-
-          <h1>Batch Prediction</h1>
-
+          <h1>CSV batch</h1>
           <p>
-            Upload network traffic data and detect DDoS attacks.
+            Upload a CSV with one flow per row. Every row gets a verdict
+            and a confidence.
           </p>
-
         </div>
-
-      </div>
-
-
-      {/* Model selector */}
+      </header>
 
       <ModelSelector
-
         model={model}
-
         setModel={(value) => {
-
           setModel(value);
-
           setResults(null);
-
           setError("");
-
         }}
-
         disabled={loading}
-
       />
 
+      <section className="section" aria-labelledby="upload-h">
 
-      {/* Upload section */}
-
-      <div className="panel upload-panel">
-
-        <div className="panel-heading">
-
-          <h2>Upload CSV File</h2>
-
+        <div className="section-title">
+          <h2 id="upload-h">File</h2>
+          <span className="aside">CSV only, up to 20 MB</span>
         </div>
 
-
-        <div
-
-          className="upload-area"
-
-          onDragOver={(event) => event.preventDefault()}
-
+        <button
+          type="button"
+          className={`drop ${dragging ? "is-over" : ""}`}
+          disabled={loading}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
-
           onClick={() => fileInputRef.current?.click()}
-
-          style={{ cursor: "pointer" }}
-
         >
+          <strong>Drop a CSV here, or choose one</strong>
+          <span>
+            Needs the {MODEL_FEATURES[model].length} columns of{" "}
+            {MODEL_DETAILS[model].name}, named exactly.
+          </span>
+        </button>
 
-          <Upload size={35} />
-
-          <h3>Drag and drop your CSV file here</h3>
-
-          <p>Or click to browse files</p>
-
-          <small>CSV files only - Maximum 20 MB</small>
-
-
-          <input
-
-            ref={fileInputRef}
-
-            type="file"
-
-            accept=".csv,text/csv"
-
-            hidden
-
-            disabled={loading}
-
-            onChange={(event) => {
-
-              selectFile(event.target.files[0]);
-
-              event.target.value = "";
-
-            }}
-
-          />
-
-        </div>
-
-
-        {/* Selected file */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".csv,text/csv"
+          hidden
+          disabled={loading}
+          onChange={(event) => {
+            selectFile(event.target.files[0]);
+            event.target.value = "";
+          }}
+        />
 
         {file && (
-
-          <div className="selected-file">
-
-            <FileSpreadsheet size={22} />
-
-            <div className="file-details">
-
-              <strong>{file.name}</strong>
-
-              <small>
-
-                {(file.size / 1024).toFixed(2)} KB
-
-              </small>
-
+          <div className="file-line">
+            <div>
+              <span className="name">{file.name}</span>
+              <span className="size">{(file.size / 1024).toFixed(1)} KB</span>
             </div>
 
             <button
-
               type="button"
-
-              className="remove-file"
-
+              className="link-btn"
               onClick={removeFile}
-
               disabled={loading}
-
             >
-
-              <X size={18} />
-
+              Remove
             </button>
-
           </div>
-
         )}
-
-
-        {/* Error message */}
 
         {error && (
-
-          <div className="batch-error">
-
-            <AlertCircle size={18} />
-
-            {error}
-
+          <div className="notice is-error" role="alert" style={{ marginTop: "var(--s3)", marginBottom: 0 }}>
+            <strong>Not processed</strong>
+            <p>{error}</p>
           </div>
-
         )}
 
-
-        {/* Upload button */}
-
-        <div className="upload-actions">
-
+        <div className="btn-row" style={{ marginTop: "var(--s4)" }}>
           <button
-
             type="button"
-
-            className="predict-button"
-
+            className="btn btn-primary"
             onClick={handleUpload}
-
             disabled={!file || loading}
-
           >
-
-            <Play size={17} />
-
-            {loading
-
-              ? "Processing..."
-
-              : "Start Prediction"}
-
+            {loading ? "Classifying…" : "Classify file"}
           </button>
-
         </div>
 
-      </div>
-
-
-      {/* CSV templates */}
-
-      <div
-
-        className="panel"
-
-        style={{ marginTop: "20px" }}
-
-      >
-
-        <div className="panel-heading">
-
-          <h2>CSV Templates</h2>
-
-        </div>
-
-        <p>
-
-          Download the correct CSV template for your selected model.
-
-          Your CSV must contain all required feature columns.
-
+        <p className="templates" style={{ marginTop: "var(--s4)" }}>
+          Need the header row?
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => downloadTemplate("model_a")}
+          >
+            Model A template ({MODEL_FEATURES.model_a.length} columns)
+          </button>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => downloadTemplate("model_b")}
+          >
+            Model B template ({MODEL_FEATURES.model_b.length} columns)
+          </button>
         </p>
 
-
-        <button
-
-          type="button"
-
-          className="sample-button"
-
-          onClick={() => downloadTemplate("model_a")}
-
-        >
-
-          <Download size={16} />
-
-          Model A Template (27 Features)
-
-        </button>
-
-
-        <button
-
-          type="button"
-
-          className="sample-button"
-
-          onClick={() => downloadTemplate("model_b")}
-
-          style={{ marginLeft: "10px" }}
-
-        >
-
-          <Download size={16} />
-
-          Model B Template (21 Features)
-
-        </button>
-
-      </div>
-
-
-      {/* Prediction results */}
+      </section>
 
       {results && (
 
-        <>
+        <section className="section" aria-labelledby="results-h">
 
-          <div
+          <div className="section-title">
+            <h2 id="results-h">Results · {MODEL_DETAILS[results.model]?.name || results.model}</h2>
 
-            className="panel batch-results"
-
-            style={{ marginTop: "24px" }}
-
-          >
-
-            <div className="panel-heading">
-
-              <h2>
-
-                <CheckCircle size={20} />
-
-                Batch Prediction Summary
-
-              </h2>
-
-
-              <button
-
-                type="button"
-
-                className="sample-button"
-
-                onClick={downloadResults}
-
-              >
-
-                <Download size={16} />
-
-                Download CSV Results
-
-              </button>
-
-            </div>
-
-
-            {/* Summary cards */}
-
-            <div
-
-              style={{
-
-                display: "grid",
-
-                gridTemplateColumns:
-
-                  "repeat(auto-fit, minmax(150px, 1fr))",
-
-                gap: "16px"
-
-              }}
-
+            <button
+              type="button"
+              className="btn"
+              onClick={downloadResults}
             >
-
-              <div className="panel">
-
-                <h3>Total Flows</h3>
-
-                <h2>{results.total_flows}</h2>
-
-              </div>
-
-
-              <div className="panel">
-
-                <h3>Benign Flows</h3>
-
-                <h2 style={{ color: "#42d392" }}>
-
-                  {results.benign_count}
-
-                </h2>
-
-              </div>
-
-
-              <div className="panel">
-
-                <h3>DDoS Flows</h3>
-
-                <h2 style={{ color: "#ff5c67" }}>
-
-                  {results.ddos_count}
-
-                </h2>
-
-              </div>
-
-            </div>
-
-
-            <p>
-
-              Model used: <strong>{results.model}</strong>
-
-            </p>
-
+              Download results CSV
+            </button>
           </div>
 
+          <div className="batch-summary" role="status">
+            <div>
+              <span className="figure">{results.total_flows.toLocaleString()}</span>
+              <span className="t">flows</span>
+            </div>
+            <div>
+              <span className="figure is-benign">{results.benign_count.toLocaleString()}</span>
+              <span className="t">benign{pct(results.benign_count)}</span>
+            </div>
+            <div>
+              <span className="figure is-attack">{results.ddos_count.toLocaleString()}</span>
+              <span className="t">DDoS{pct(results.ddos_count)}</span>
+            </div>
+          </div>
 
-          {/* Detailed results table */}
+          <ResultsTable results={results.results} />
 
-          <ResultsTable
-
-            results={results.results}
-
-          />
-
-        </>
+        </section>
 
       )}
 

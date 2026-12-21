@@ -1,16 +1,6 @@
 
 import { useEffect, useState } from "react";
 
-import {
-  BrainCircuit,
-  Database,
-  Layers,
-  Target,
-  RefreshCw,
-  CheckCircle,
-  AlertCircle
-} from "lucide-react";
-
 import { getModelInfo } from "../utils/api";
 
 export default function ModelInfo() {
@@ -44,9 +34,10 @@ export default function ModelInfo() {
 
   if (loading && !info) {
     return (
-      <div className="page-content">
-        <div className="panel">
-          <h3>Loading model information...</h3>
+      <div className="page">
+        <div aria-busy="true" aria-label="Loading models">
+          <div className="skeleton" style={{ width: "30%", height: "2rem" }} />
+          <div className="skeleton" style={{ width: "100%", marginTop: "var(--s4)" }} />
         </div>
       </div>
     );
@@ -54,321 +45,150 @@ export default function ModelInfo() {
 
   if (error && !info) {
     return (
-      <div className="page-content">
-        <div className="panel">
-          <AlertCircle color="#ff5c67" />
-          <h3>Unable to load models</h3>
+      <div className="page">
+        <div className="notice is-error" role="alert">
+          <strong>Can&rsquo;t load model details</strong>
           <p>{error}</p>
-
-          <button
-            className="sample-button"
-            onClick={loadInfo}
-          >
-            Try Again
-          </button>
         </div>
+
+        <button type="button" className="btn" onClick={loadInfo}>
+          Try again
+        </button>
       </div>
     );
   }
 
   const models = info?.models || {};
+  const keys = Object.keys(models);
+  const activeModel = info?.active_model;
 
-  const activeModel = info?.active_model || "model_b";
+  // Union of feature names, in the order the first model lists them,
+  // so the two models can be compared row by row.
+  const allFeatures = [];
+  keys.forEach((key) => {
+    (models[key].feature_names || []).forEach((name) => {
+      if (!allFeatures.includes(name)) allFeatures.push(name);
+    });
+  });
+
+  const has = (key, name) =>
+    (models[key].feature_names || []).includes(name);
 
   return (
-    <div className="page-content">
+    <div className="page">
 
-      <div className="welcome-section">
-
+      <header className="page-head">
         <div>
-          <h2>Model Information</h2>
-
+          <h1>Models</h1>
           <p>
-            Explore trained machine learning models
-            and their configuration.
+            What each trained model is, and which flow features it reads.
+            {activeModel && models[activeModel] && (
+              <> The backend reports {models[activeModel].name} as its default.</>
+            )}
           </p>
         </div>
 
         <button
-          className="sample-button"
+          type="button"
+          className="btn"
           onClick={loadInfo}
           disabled={loading}
         >
-          <RefreshCw size={15} />
-
-          {loading ? "Loading..." : "Refresh"}
+          {loading ? "Loading…" : "Reload"}
         </button>
+      </header>
 
-      </div>
+      {error && (
+        <div className="notice is-error" role="alert">
+          <strong>Reload failed</strong>
+          <p>{error} Showing the last details that loaded.</p>
+        </div>
+      )}
 
-      <div className="model-source">
-        <span className="online-dot" />
-
-        Information source:
-
-        <strong>Live Backend</strong>
-      </div>
-
-      <div className="model-overview">
-
-        <div className="panel model-active">
-
-          <BrainCircuit
-            size={28}
-            color="#60A5FA"
-          />
-
-          <p>Active Model</p>
-
-          <h2>
-            {models[activeModel]?.name || "Model B"}
-          </h2>
-
-          <span>
-            {models[activeModel]?.features || 21}
-            {" "}selected features
-          </span>
-
+      <section className="section" aria-labelledby="side-h">
+        <div className="section-title">
+          <h2 id="side-h">Side by side</h2>
         </div>
 
-        <div className="panel model-active">
-
-          <Database
-            size={28}
-            color="#22C55E"
-          />
-
-          <p>Available Models</p>
-
-          <h2>
-            {Object.keys(models).length}
-          </h2>
-
-          <span>
-            Trained classification models
-          </span>
-
-        </div>
-
-      </div>
-
-      <div className="panel">
-
-        <div className="panel-heading">
-
-          <div>
-            <h3>Model Comparison</h3>
-
-            <p>
-              Comparison of both trained models.
-            </p>
-          </div>
-
-          <Layers color="#60A5FA" />
-
-        </div>
-
-        <div className="table-wrapper">
-
-          <table>
-
+        <div className="table-scroll" style={{ maxHeight: "none" }}>
+          <table className="compare">
             <thead>
               <tr>
-                <th>MODEL DETAILS</th>
-                <th>MODEL A</th>
-                <th>MODEL B</th>
+                <th>&nbsp;</th>
+                {keys.map((key) => (
+                  <th key={key}>{models[key].name}</th>
+                ))}
               </tr>
             </thead>
 
             <tbody>
-
               <tr>
                 <td>Algorithm</td>
-                <td>
-                  {models.model_a?.algorithm || "N/A"}
-                </td>
-                <td>
-                  {models.model_b?.algorithm || "N/A"}
-                </td>
+                {keys.map((key) => (
+                  <td key={key}>{models[key].algorithm}</td>
+                ))}
               </tr>
-
               <tr>
-                <td>Features</td>
-                <td>
-                  {models.model_a?.features ?? "N/A"}
-                </td>
-                <td>
-                  {models.model_b?.features ?? "N/A"}
-                </td>
+                <td>Input features</td>
+                {keys.map((key) => (
+                  <td key={key} className="mono">{models[key].features}</td>
+                ))}
               </tr>
-
               <tr>
                 <td>Classes</td>
-                <td>
-                  {models.model_a?.classes?.join(", ") || "N/A"}
-                </td>
-                <td>
-                  {models.model_b?.classes?.join(", ") || "N/A"}
-                </td>
+                {keys.map((key) => (
+                  <td key={key} className="mono">
+                    {(models[key].classes || []).join(" / ") || "—"}
+                  </td>
+                ))}
               </tr>
-
-              <tr>
-                <td>Status</td>
-                <td>
-                  <span className="green-text">
-                    <CheckCircle size={14} />
-                    Loaded
-                  </span>
-                </td>
-                <td>
-                  <span className="green-text">
-                    <CheckCircle size={14} />
-                    Loaded
-                  </span>
-                </td>
-              </tr>
-
             </tbody>
-
           </table>
+        </div>
+      </section>
 
+      <section className="section" aria-labelledby="feat-h">
+        <div className="section-title">
+          <h2 id="feat-h">Features read</h2>
+          <span className="aside">
+            {allFeatures.length} distinct across both models
+          </span>
         </div>
 
-      </div>
+        <div className="table-scroll">
+          <table className="compare">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                {keys.map((key) => (
+                  <th key={key}>{models[key].name}</th>
+                ))}
+              </tr>
+            </thead>
 
-      <div className="model-metrics-grid">
-
-        {Object.entries(models).map(
-          ([key, model]) => (
-
-            <div className="panel metric-card" key={key}>
-
-              <BrainCircuit
-                color="#60A5FA"
-                size={23}
-              />
-
-              <p>{model.name}</p>
-
-              <h2>{model.features}</h2>
-
-              <span>Input features</span>
-
-              <p>{model.algorithm}</p>
-
-              {key === activeModel && (
-                <span className="green-text">
-                  Active Model
-                </span>
-              )}
-
-            </div>
-
-          )
-        )}
-
-      </div>
-
-      <div className="panel">
-
-        <div className="panel-heading">
-
-          <div>
-            <h3>Model A – Random Forest</h3>
-
-            <p>
-              Full feature model with 27 input features.
-            </p>
-          </div>
-
-          <Target color="#60A5FA" />
-
+            <tbody>
+              {allFeatures.map((name) => (
+                <tr key={name}>
+                  <td className="feature">{name}</td>
+                  {keys.map((key) =>
+                    has(key, name) ? (
+                      <td key={key} className="yes">
+                        <span aria-hidden="true">●</span>
+                        <span className="sr-only">used</span>
+                      </td>
+                    ) : (
+                      <td key={key} className="no">
+                        <span aria-hidden="true">–</span>
+                        <span className="sr-only">not used</span>
+                      </td>
+                    )
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-
-        <div className="feature-list">
-
-          {models.model_a?.feature_names?.map(
-            (feature, index) => (
-              <div
-                className="feature-item"
-                key={feature}
-              >
-                <span>{String(index + 1).padStart(2, "0")}</span>
-                {feature}
-              </div>
-            )
-          )}
-
-        </div>
-
-      </div>
-
-      <div className="panel">
-
-        <div className="panel-heading">
-
-          <div>
-            <h3>Model B – LightGBM</h3>
-
-            <p>
-              Clean feature model with 21 input features.
-            </p>
-          </div>
-
-          <Database color="#22C55E" />
-
-        </div>
-
-        <div className="feature-list">
-
-          {models.model_b?.feature_names?.map(
-            (feature, index) => (
-              <div
-                className="feature-item"
-                key={feature}
-              >
-                <span>{String(index + 1).padStart(2, "0")}</span>
-                {feature}
-              </div>
-            )
-          )}
-
-        </div>
-
-      </div>
-
-      <div className="panel">
-
-        <h3>Classification Output</h3>
-
-        <p>
-          Both models classify network traffic into
-          the following categories.
-        </p>
-
-        <div className="summary-item">
-          <span>Benign</span>
-
-          <strong className="green-text">
-            Normal Network Traffic
-          </strong>
-        </div>
-
-        <div className="summary-item">
-          <span>DDoS</span>
-
-          <strong className="red-text">
-            Malicious Network Traffic
-          </strong>
-        </div>
-
-      </div>
-
-      {error && (
-        <div className="batch-error">
-          {error}
-        </div>
-      )}
+      </section>
 
     </div>
   );
