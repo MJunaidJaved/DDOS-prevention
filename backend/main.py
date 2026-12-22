@@ -1,3 +1,4 @@
+# DDoS Detection API: serves Model A and Model B predictions to the frontend.
 
 import os
 import joblib
