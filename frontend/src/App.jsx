@@ -2,7 +2,6 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Sidebar from "./components/Sidebar";
-import Header from "./components/Header";
 
 import Dashboard from "./pages/Dashboard";
 import Predict from "./pages/Predict";
@@ -16,8 +15,6 @@ export default function App() {
         <Sidebar />
 
         <main className="main-area">
-          <Header />
-
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/predict" element={<Predict />} />

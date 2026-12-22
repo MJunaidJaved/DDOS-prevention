@@ -1,10 +1,9 @@
-
 export default function PredictionBadge({ result }) {
-  const isDdos = result.toLowerCase() === "ddos";
+  const isDdos = String(result).toLowerCase() === "ddos";
 
   return (
-    <span className={`prediction-badge ${isDdos ? "ddos" : "benign"}`}>
-      {result}
+    <span className={`verdict ${isDdos ? "ddos" : "benign"}`}>
+      {isDdos ? "DDoS" : "Benign"}
     </span>
   );
 }

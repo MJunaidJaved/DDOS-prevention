@@ -1,18 +1,10 @@
 
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
-import {
-  Activity,
-  ShieldCheck,
-  ShieldAlert,
-  Gauge,
-  RefreshCw
-} from "lucide-react";
-
-import StatCard from "../components/StatCard";
-import LiveChart from "../components/LiveChart";
 import PredictionLog from "../components/PredictionLog";
 
+import { MODEL_DETAILS } from "../utils/featureConfig";
 import {
   getStats,
   checkHealth
@@ -27,8 +19,7 @@ export default function Dashboard() {
     history: []
   });
 
-  const [backendStatus, setBackendStatus] = useState("Checking...");
-  const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
@@ -52,8 +43,6 @@ export default function Dashboard() {
         throw new Error("Backend is not healthy.");
       }
 
-      setBackendStatus("Online");
-
       const response = await getStats();
 
       if (!response || typeof response !== "object") {
@@ -74,8 +63,6 @@ export default function Dashboard() {
       setLastUpdated(new Date());
 
     } catch (err) {
-      setBackendStatus("Offline");
-
       setError(
         err.message || "Could not connect to backend."
       );
@@ -129,25 +116,11 @@ export default function Dashboard() {
       ? Number(item.confidence || 0) * 100
       : Number(item.confidence || 0),
 
-    model: item.model || "Unknown"
+    model: MODEL_DETAILS[item.model]?.name || item.model || "Unknown"
   }));
 
-  // Prepare chart data from real prediction history
-  const traffic = [...stats.history]
-    .reverse()
-    .map((item) => ({
-      time: item.time || "Unknown",
-      benign: item.prediction?.toLowerCase() === "benign" ? 1 : 0,
-      ddos: item.prediction?.toLowerCase() === "ddos" ? 1 : 0
-    }));
-
-  if (traffic.length === 0) {
-    traffic.push({
-      time: "Waiting",
-      benign: 0,
-      ddos: 0
-    });
-  }
+  // Oldest first, so the tick strip reads left to right through time
+  const ticks = [...predictions].reverse();
 
   const activeModel =
     stats.history.length > 0
@@ -155,210 +128,136 @@ export default function Dashboard() {
       : "model_b";
 
   return (
-    <div className="page-content">
+    <div className="page">
 
-      {/* Dashboard Header */}
-      <div className="welcome-section">
-
+      <header className="page-head">
         <div>
-          <h2>Security Dashboard</h2>
-
+          <h1>Verdicts</h1>
           <p>
-            Monitor actual network traffic predictions
-            and detect potential DDoS attacks.
+            Every flow the models have classified since the backend
+            started. Refreshes every 3 seconds.
           </p>
         </div>
 
-        <button
-          className="sample-button"
-          onClick={() => loadDashboard(true)}
-          disabled={isRefreshing || loading}
-        >
-          <RefreshCw
-            size={15}
-            className={isRefreshing ? "spin" : ""}
-          />
+        <div className="btn-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => loadDashboard(true)}
+            disabled={isRefreshing || loading}
+          >
+            {isRefreshing ? "Refreshing…" : "Refresh now"}
+          </button>
+        </div>
+      </header>
 
-          {isRefreshing ? "Refreshing..." : "Refresh"}
-        </button>
-
-      </div>
-
-      {/* Backend Status */}
-      <div className="model-source">
-
-        <span
-          className="online-dot"
-          style={{
-            backgroundColor:
-              backendStatus === "Online"
-                ? "#22C55E"
-                : backendStatus === "Offline"
-                  ? "#EF4444"
-                  : "#F59E0B"
-          }}
-        />
-
-        Backend Status:
-
-        <strong>{backendStatus}</strong>
-
-        {lastUpdated && (
-          <span>
-            {" "} | Last updated: {lastUpdated.toLocaleTimeString()}
-          </span>
-        )}
-
-      </div>
-
-      {/* Error Message */}
       {error && (
-        <div className="error-message">
-          <strong>Backend Connection Error</strong>
-
-          <p>{error}</p>
-
-          <small>
-            Make sure your FastAPI backend is running
-            on port 8000.
-          </small>
-        </div>
-      )}
-
-      {/* Statistics Cards */}
-      <div className="stats-grid">
-
-        <StatCard
-          title="Total Flows Analyzed"
-          value={total.toLocaleString()}
-          subtitle="Real predictions recorded"
-          icon={Activity}
-          color="blue"
-        />
-
-        <StatCard
-          title="Benign Traffic"
-          value={stats.benign_count.toLocaleString()}
-          subtitle={`${benignPercentage.toFixed(2)}% of analyzed flows`}
-          icon={ShieldCheck}
-          color="green"
-        />
-
-        <StatCard
-          title="DDoS Detected"
-          value={stats.ddos_count.toLocaleString()}
-          subtitle={`${ddosPercentage.toFixed(2)}% of analyzed flows`}
-          icon={ShieldAlert}
-          color="red"
-        />
-
-        <StatCard
-          title="Average Confidence"
-          value={`${confidencePercentage.toFixed(2)}%`}
-          subtitle="Average across recorded predictions"
-          icon={Gauge}
-          color="amber"
-        />
-
-      </div>
-
-      {/* Chart and Traffic Summary */}
-      <div className="dashboard-grid">
-
-        <LiveChart data={traffic} />
-
-        <div className="panel summary-panel">
-
-          <h3>Traffic Summary</h3>
-
-          <p>Real prediction statistics</p>
-
-          <div className="summary-item">
-            <span>Benign traffic</span>
-
-            <strong className="green-text">
-              {benignPercentage.toFixed(2)}%
-            </strong>
-          </div>
-
-          <div className="progress-track">
-            <div
-              className="progress-green"
-              style={{
-                width: `${Math.min(benignPercentage, 100)}%`
-              }}
-            />
-          </div>
-
-          <div className="summary-item">
-            <span>DDoS traffic</span>
-
-            <strong className="red-text">
-              {ddosPercentage.toFixed(2)}%
-            </strong>
-          </div>
-
-          <div className="progress-track">
-            <div
-              className="progress-red"
-              style={{
-                width: `${Math.min(ddosPercentage, 100)}%`
-              }}
-            />
-          </div>
-
-          <div className="summary-divider" />
-
-          <div className="summary-item">
-            <span>Total predictions</span>
-            <strong>{total.toLocaleString()}</strong>
-          </div>
-
-          <div className="summary-item">
-            <span>Recent history</span>
-            <strong>{predictions.length}</strong>
-          </div>
-
-          <div className="summary-item">
-            <span>Latest model</span>
-
-            <strong>
-              {activeModel.toUpperCase()}
-            </strong>
-          </div>
-
-          <div className="summary-item">
-            <span>Data source</span>
-            <strong>Backend API</strong>
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* Recent Prediction History */}
-      <PredictionLog predictions={predictions} />
-
-      {/* Empty State */}
-      {total === 0 && !error && !loading && (
-        <div className="panel">
-          <h3>No predictions recorded yet</h3>
-
+        <div className="notice is-error" role="alert">
+          <strong>Can&rsquo;t reach the backend</strong>
           <p>
-            Go to Single Prediction or Batch Prediction,
-            analyze some network traffic, and return here.
-            Your actual results will appear automatically.
+            {error} Start it with <span className="mono">uvicorn main:app</span>{" "}
+            from the backend folder; the API is expected on port 8000.
           </p>
         </div>
       )}
 
-      {/* Initial Loading State */}
       {loading && (
-        <div className="panel">
-          <p>Loading dashboard statistics...</p>
+        <div aria-busy="true" aria-label="Loading verdicts">
+          <div className="skeleton" style={{ width: "40%", height: "4rem" }} />
+          <div className="skeleton" style={{ width: "100%", marginTop: "var(--s4)" }} />
         </div>
       )}
 
+      {!loading && total === 0 && !error && (
+        <div className="empty">
+          <strong>No flows classified yet</strong>
+          Run one flow from <Link to="/predict">One flow</Link> or upload a
+          file in <Link to="/batch">CSV batch</Link>. Verdicts show up here
+          as soon as the backend records them.
+        </div>
+      )}
+
+      {total > 0 && (
+        <>
+          <section className="section readout" aria-label="Totals">
+            <div className="readout-total">
+              <div className="figure">{total.toLocaleString()}</div>
+              <div className="label">flows classified</div>
+            </div>
+
+            <div>
+              <div
+                className="split-bar"
+                role="img"
+                aria-label={`${benignPercentage.toFixed(1)}% benign, ${ddosPercentage.toFixed(1)}% DDoS`}
+              >
+                <span className="benign" style={{ width: `${benignPercentage}%` }} />
+                <span className="ddos" style={{ width: `${ddosPercentage}%` }} />
+              </div>
+
+              <div className="split-legend">
+                <div>
+                  <span className="n is-benign">{stats.benign_count.toLocaleString()}</span>
+                  <span className="t">benign · {benignPercentage.toFixed(1)}%</span>
+                </div>
+                <div>
+                  <span className="n is-attack">{stats.ddos_count.toLocaleString()}</span>
+                  <span className="t">DDoS · {ddosPercentage.toFixed(1)}%</span>
+                </div>
+              </div>
+
+              <dl className="facts">
+                <div>
+                  <dt>Mean confidence</dt>
+                  <dd>{confidencePercentage.toFixed(1)}%</dd>
+                </div>
+                <div>
+                  <dt>Latest model</dt>
+                  <dd>{MODEL_DETAILS[activeModel]?.name || activeModel}</dd>
+                </div>
+                {lastUpdated && (
+                  <div>
+                    <dt>Updated</dt>
+                    <dd>{lastUpdated.toLocaleTimeString()}</dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          </section>
+
+          <section className="section" aria-labelledby="recent-h">
+            <div className="section-title">
+              <h2 id="recent-h">Last {ticks.length} flows</h2>
+              <span className="aside">One bar per flow, taller means more confident</span>
+            </div>
+
+            <ul className="ticks" aria-label="Recent verdicts, oldest first">
+              {ticks.map((item) => (
+                <li
+                  key={item.id}
+                  className={item.result === "DDoS" ? "ddos" : ""}
+                  style={{ height: `${Math.min(100, Math.max(12, 12 + ((item.confidence - 50) / 50) * 88))}%` }}
+                  title={`${item.time} · ${item.result} · ${item.confidence.toFixed(1)}%`}
+                />
+              ))}
+            </ul>
+
+            <div className="ticks-caption">
+              <span>{ticks[0]?.time}</span>
+              <span>{ticks[ticks.length - 1]?.time}</span>
+            </div>
+          </section>
+
+          <section className="section" aria-labelledby="log-h">
+            <div className="section-title">
+              <h2 id="log-h">Log</h2>
+              <span className="aside">Newest first</span>
+            </div>
+
+            <PredictionLog predictions={predictions} />
+          </section>
+        </>
+      )}
     </div>
   );
 }

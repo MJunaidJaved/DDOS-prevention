@@ -1,51 +1,39 @@
+import PredictionBadge from "./PredictionBadge";
+
+const VISIBLE_ROWS = 500;
 
 function ResultsTable({ results }) {
   if (!results || results.length === 0) {
     return null;
   }
 
-  return (
-    <div className="panel" style={{ marginTop: "24px" }}>
-      <div className="panel-heading">
-        <h2>Prediction Results</h2>
-        <span>{results.length} flows</span>
-      </div>
+  const shown = results.slice(0, VISIBLE_ROWS);
 
-      <div style={{ overflowX: "auto" }}>
-        <table style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          textAlign: "left"
-        }}>
+  return (
+    <>
+      <div className="table-scroll">
+        <table>
           <thead>
             <tr>
-              <th style={{ padding: "12px" }}>Row</th>
-              <th style={{ padding: "12px" }}>Prediction</th>
-              <th style={{ padding: "12px" }}>Confidence</th>
+              <th className="num">Row</th>
+              <th>Verdict</th>
+              <th className="num">Confidence</th>
             </tr>
           </thead>
 
           <tbody>
-            {results.map((item, index) => {
+            {shown.map((item, index) => {
               const isDdos =
                 String(item.prediction).toLowerCase() === "ddos";
 
               return (
-                <tr key={index}>
-                  <td style={{ padding: "12px" }}>
-                    {item.row ?? index + 1}
-                  </td>
-
-                  <td style={{ padding: "12px" }}>
-                    <span style={{
-                      color: isDdos ? "#ff5c67" : "#42d392",
-                      fontWeight: "bold"
-                    }}>
-                      {item.prediction}
-                    </span>
-                  </td>
-
-                  <td style={{ padding: "12px" }}>
+                <tr
+                  key={item.row ?? index}
+                  className={isDdos ? "is-attack-row" : ""}
+                >
+                  <td className="num">{item.row ?? index + 1}</td>
+                  <td><PredictionBadge result={item.prediction} /></td>
+                  <td className="num">
                     {(Number(item.confidence) * 100).toFixed(2)}%
                   </td>
                 </tr>
@@ -54,7 +42,14 @@ function ResultsTable({ results }) {
           </tbody>
         </table>
       </div>
-    </div>
+
+      {results.length > VISIBLE_ROWS && (
+        <p className="aside" style={{ marginTop: "var(--s2)", color: "var(--ink-3)" }}>
+          Showing the first {VISIBLE_ROWS.toLocaleString()} of{" "}
+          {results.length.toLocaleString()} rows. The CSV download has all of them.
+        </p>
+      )}
+    </>
   );
 }
 

@@ -1,45 +1,42 @@
-
 import PredictionBadge from "./PredictionBadge";
 
 export default function PredictionLog({ predictions }) {
+  if (predictions.length === 0) return null;
+
   return (
-    <div className="panel log-panel">
-      <div className="panel-heading">
-        <div>
-          <h3>Recent Predictions</h3>
-          <p>Latest demonstration results</p>
-        </div>
-        <span className="chart-label">LATEST 5</span>
-      </div>
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Model</th>
+            <th className="num">Dst port</th>
+            <th className="num">Pkts/s</th>
+            <th>Verdict</th>
+            <th className="num">Confidence</th>
+          </tr>
+        </thead>
 
-      <div className="table-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>TIME</th>
-              <th>PORT</th>
-              <th>PACKETS/S</th>
-              <th>RESULT</th>
-              <th>CONFIDENCE</th>
+        <tbody>
+          {predictions.map((item) => (
+            <tr
+              key={item.id}
+              className={item.result === "DDoS" ? "is-attack-row" : ""}
+            >
+              <td className="mono">{item.time}</td>
+              <td>{item.model}</td>
+              <td className="num">{item.port}</td>
+              <td className="num">
+                {Number(item.packets).toLocaleString(undefined, {
+                  maximumFractionDigits: 1
+                })}
+              </td>
+              <td><PredictionBadge result={item.result} /></td>
+              <td className="num">{item.confidence.toFixed(1)}%</td>
             </tr>
-          </thead>
-
-          <tbody>
-            {predictions.map((item) => (
-              <tr
-                key={item.id}
-                className={item.result === "DDoS" ? "attack-row" : ""}
-              >
-                <td>{item.time}</td>
-                <td>{item.port}</td>
-                <td>{item.packets.toLocaleString()}</td>
-                <td><PredictionBadge result={item.result} /></td>
-                <td>{item.confidence}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

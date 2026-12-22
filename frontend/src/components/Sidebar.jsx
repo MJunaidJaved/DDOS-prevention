@@ -1,51 +1,99 @@
-
 import { NavLink } from "react-router-dom";
-import {
-  LayoutDashboard,
-  Activity,
-  Upload,
-  BrainCircuit,
-  ShieldAlert,
-  Menu,
-  X
-} from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { checkHealth } from "../utils/api";
 
 const links = [
-  { name: "Dashboard", path: "/", icon: LayoutDashboard },
-  { name: "Single Prediction", path: "/predict", icon: Activity },
-  { name: "Batch Prediction", path: "/batch", icon: Upload },
-  { name: "Model Information", path: "/model-info", icon: BrainCircuit }
+  { name: "Verdicts", path: "/" },
+  { name: "One flow", path: "/predict" },
+  { name: "CSV batch", path: "/batch" },
+  { name: "Models", path: "/model-info" }
 ];
+
+const LINK_TEXT = {
+  checking: "Checking backend",
+  online: "Backend connected",
+  offline: "Backend unreachable"
+};
+
+function useBackendLink() {
+  const [state, setState] = useState("checking");
+
+  useEffect(() => {
+    let alive = true;
+
+    async function ping() {
+      try {
+        const health = await checkHealth();
+        if (alive) setState(health.status === "healthy" ? "online" : "offline");
+      } catch {
+        if (alive) setState("offline");
+      }
+    }
+
+    ping();
+    const timer = setInterval(ping, 15000);
+
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  return state;
+}
 
 export default function Sidebar() {
   const [open, setOpen] = useState(false);
+  const link = useBackendLink();
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    function onKey(event) {
+      if (event.key === "Escape") setOpen(false);
+    }
+
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   return (
     <>
-      <button className="mobile-menu" onClick={() => setOpen(!open)}>
-        {open ? <X /> : <Menu />}
-      </button>
+      <div className="menu-bar">
+        <span className="wordmark">DDoS Guard</span>
+
+        <button
+          type="button"
+          className="btn"
+          aria-expanded={open}
+          aria-controls="site-rail"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Close" : "Menu"}
+        </button>
+      </div>
 
       {open && (
-        <div className="sidebar-overlay" onClick={() => setOpen(false)} />
+        <button
+          type="button"
+          className="scrim"
+          aria-label="Close menu"
+          onClick={() => setOpen(false)}
+        />
       )}
 
-      <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
-        <div className="brand">
-          <div className="brand-icon">
-            <ShieldAlert size={25} />
-          </div>
-          <div>
-            <h2>DDoS Guard</h2>
-            <span>Detection System</span>
-          </div>
+      <aside
+        id="site-rail"
+        className={`rail ${open ? "is-open" : ""}`}
+      >
+        <div className="wordmark">
+          DDoS Guard
+          <small>Flow classifier</small>
         </div>
 
-        <p className="nav-heading">MAIN MENU</p>
-
-        <nav>
-          {links.map(({ name, path, icon: Icon }) => (
+        <nav aria-label="Main">
+          {links.map(({ name, path }) => (
             <NavLink
               key={path}
               to={path}
@@ -55,21 +103,19 @@ export default function Sidebar() {
               }
               onClick={() => setOpen(false)}
             >
-              <Icon size={19} />
-              <span>{name}</span>
+              {name}
             </NavLink>
           ))}
         </nav>
 
-        <div className="sidebar-bottom">
-          <div className="security-indicator">
-            <span className="online-dot" />
-            <div>
-              <strong>Security Active</strong>
-              <small>Monitoring interface</small>
-            </div>
+        <div className="rail-foot">
+          <div className="link-state" data-state={link} role="status">
+            <span className="mark" aria-hidden="true" />
+            <span>{LINK_TEXT[link]}</span>
           </div>
-          <p>DDOS Detection v1.0</p>
+          {link === "offline" && (
+            <p className="hint">Expected at 127.0.0.1:8000</p>
+          )}
         </div>
       </aside>
     </>
