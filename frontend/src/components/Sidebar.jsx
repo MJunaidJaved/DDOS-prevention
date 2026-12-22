@@ -7,6 +7,7 @@ const links = [
   { name: "Verdicts", path: "/" },
   { name: "One flow", path: "/predict" },
   { name: "CSV batch", path: "/batch" },
+  { name: "History", path: "/history" },
   { name: "Models", path: "/model-info" }
 ];
 

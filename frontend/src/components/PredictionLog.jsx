@@ -25,11 +25,13 @@ export default function PredictionLog({ predictions }) {
             >
               <td className="mono">{item.time}</td>
               <td>{item.model}</td>
-              <td className="num">{item.port}</td>
+              <td className="num">{item.port ?? "–"}</td>
               <td className="num">
-                {Number(item.packets).toLocaleString(undefined, {
-                  maximumFractionDigits: 1
-                })}
+                {item.packets == null
+                  ? "–"
+                  : Number(item.packets).toLocaleString(undefined, {
+                      maximumFractionDigits: 1
+                    })}
               </td>
               <td><PredictionBadge result={item.result} /></td>
               <td className="num">{item.confidence.toFixed(1)}%</td>

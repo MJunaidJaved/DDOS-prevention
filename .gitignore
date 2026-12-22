@@ -16,3 +16,5 @@ dist/
 # System
 .DS_Store
 Thumbs.db
+# Local prediction history
+backend/history.db

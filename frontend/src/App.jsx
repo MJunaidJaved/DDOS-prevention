@@ -7,6 +7,7 @@ import Dashboard from "./pages/Dashboard";
 import Predict from "./pages/Predict";
 import BatchPredict from "./pages/BatchPredict";
 import ModelInfo from "./pages/ModelInfo";
+import History from "./pages/History";
 
 export default function App() {
   return (
@@ -19,6 +20,7 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/predict" element={<Predict />} />
             <Route path="/batch" element={<BatchPredict />} />
+            <Route path="/history" element={<History />} />
             <Route path="/model-info" element={<ModelInfo />} />
           </Routes>
         </main>

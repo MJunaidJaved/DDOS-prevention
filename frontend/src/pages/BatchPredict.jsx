@@ -6,7 +6,46 @@ import { MODEL_FEATURES, MODEL_DETAILS } from "../utils/featureConfig";
 
 import ModelSelector from "../components/ModelSelector";
 import ResultsTable from "../components/ResultsTable";
+import ChartCard from "../components/ChartCard";
+import Replay from "../components/Replay";
+import { VerdictBars, VERDICT_LEGEND } from "../components/charts";
 
+
+const RANGES = 30;
+
+// Group rows into at most RANGES blocks of consecutive rows.
+function byRowRange(results) {
+  const size = Math.max(1, Math.ceil(results.length / RANGES));
+  const blocks = [];
+
+  for (let start = 0; start < results.length; start += size) {
+    const block = { range: `${start + 1}–${Math.min(start + size, results.length)}`, benign: 0, ddos: 0 };
+
+    results.slice(start, start + size).forEach((item) => {
+      if (String(item.prediction).toLowerCase() === "ddos") block.ddos += 1;
+      else block.benign += 1;
+    });
+
+    blocks.push(block);
+  }
+
+  return { blocks, size };
+}
+
+function byConfidence(results) {
+  const bins = Array.from({ length: 10 }, (_, i) => ({
+    range: `${50 + i * 5}-${55 + i * 5}%`,
+    benign: 0,
+    ddos: 0
+  }));
+
+  results.forEach((item) => {
+    const index = Math.min(9, Math.max(0, Math.floor((Number(item.confidence) - 0.5) * 20)));
+    bins[index][String(item.prediction).toLowerCase() === "ddos" ? "ddos" : "benign"] += 1;
+  });
+
+  return bins;
+}
 
 function BatchPredict() {
 
@@ -341,20 +380,40 @@ function BatchPredict() {
 
       </section>
 
+      <Replay file={file} model={model} />
+
       {results && (
 
         <section className="section" aria-labelledby="results-h">
 
+          <div className="print-only">
+            <h1>DDoS Guard batch report</h1>
+            <p>
+              {file?.name || "CSV file"} · {MODEL_DETAILS[results.model]?.name || results.model} ·{" "}
+              {new Date().toLocaleString()}
+            </p>
+          </div>
+
           <div className="section-title">
             <h2 id="results-h">Results · {MODEL_DETAILS[results.model]?.name || results.model}</h2>
 
-            <button
-              type="button"
-              className="btn"
-              onClick={downloadResults}
-            >
-              Download results CSV
-            </button>
+            <div className="btn-row no-print">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => window.print()}
+              >
+                Print report
+              </button>
+
+              <button
+                type="button"
+                className="btn"
+                onClick={downloadResults}
+              >
+                Download results CSV
+              </button>
+            </div>
           </div>
 
           <div className="batch-summary" role="status">
@@ -370,6 +429,41 @@ function BatchPredict() {
               <span className="figure is-attack">{results.ddos_count.toLocaleString()}</span>
               <span className="t">DDoS{pct(results.ddos_count)}</span>
             </div>
+          </div>
+
+          <div className="chart-grid" style={{ marginBottom: "var(--s5)" }}>
+            {(() => {
+              const { blocks, size } = byRowRange(results.results);
+              const bins = byConfidence(results.results);
+
+              return (
+                <>
+                  <ChartCard
+                    title="Verdicts across the file"
+                    sub={`Rows in blocks of ${size.toLocaleString()}`}
+                    legend={VERDICT_LEGEND}
+                    table={{
+                      columns: ["Rows", "Benign", "DDoS"],
+                      rows: blocks.map((b) => [b.range, b.benign, b.ddos])
+                    }}
+                  >
+                    <VerdictBars data={blocks} xKey="range" />
+                  </ChartCard>
+
+                  <ChartCard
+                    title="How sure the model is"
+                    sub="Rows by confidence of the verdict"
+                    legend={VERDICT_LEGEND}
+                    table={{
+                      columns: ["Confidence", "Benign", "DDoS"],
+                      rows: bins.map((b) => [b.range, b.benign, b.ddos])
+                    }}
+                  >
+                    <VerdictBars data={bins} xKey="range" interval={1} />
+                  </ChartCard>
+                </>
+              );
+            })()}
           </div>
 
           <ResultsTable results={results.results} />

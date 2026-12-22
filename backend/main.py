@@ -4,11 +4,13 @@ import os
 import joblib
 import pandas as pd
 import math
+import time
+import sqlite3
 
 from io import BytesIO
 from datetime import datetime
 from threading import Lock
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import FastAPI, HTTPException, UploadFile, File, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Literal
@@ -115,52 +117,103 @@ app.add_middleware(
 
 
 # ==========================================
-# STATISTICS STORAGE
+# PREDICTION HISTORY (SQLite, survives restarts)
 # ==========================================
+
+DB_PATH = os.path.join(BASE_DIR, "history.db")
 
 stats_lock = Lock()
 
-prediction_stats = {
-    "total_flows": 0,
-    "benign_count": 0,
-    "ddos_count": 0,
-    "confidence_sum": 0.0,
-    "history": []
-}
+db = sqlite3.connect(DB_PATH, check_same_thread=False)
+db.row_factory = sqlite3.Row
+
+db.execute(
+    """
+    CREATE TABLE IF NOT EXISTS predictions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts REAL NOT NULL,
+        prediction TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        model TEXT NOT NULL,
+        port REAL,
+        packets REAL,
+        source TEXT NOT NULL DEFAULT 'single'
+    )
+    """
+)
+db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_predictions_ts ON predictions(ts)"
+)
+db.commit()
+
+
+def _number_or_none(value):
+
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+
+    return number if math.isfinite(number) else None
+
+
+def record_many(items, source="single"):
+    """items: iterable of (prediction, confidence, model_name, features)."""
+
+    now = time.time()
+
+    rows = []
+
+    for prediction, confidence, model_name, features in items:
+
+        features = features or {}
+
+        rows.append((
+            now,
+            str(prediction).lower(),
+            float(confidence),
+            model_name,
+            _number_or_none(features.get("Dst Port")),
+            _number_or_none(features.get("Flow Pkts/s")),
+            source
+        ))
+
+    with stats_lock:
+
+        db.executemany(
+            "INSERT INTO predictions "
+            "(ts, prediction, confidence, model, port, packets, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            rows
+        )
+
+        db.commit()
 
 
 def record_prediction(prediction, confidence, model_name, features=None):
 
-    prediction = str(prediction).lower()
-    confidence = float(confidence)
-    features = features or {}
+    record_many(
+        [(prediction, confidence, model_name, features)],
+        "single"
+    )
 
-    with stats_lock:
 
-        prediction_stats["total_flows"] += 1
+def history_item(row):
 
-        if prediction == "benign":
-            prediction_stats["benign_count"] += 1
+    moment = datetime.fromtimestamp(row["ts"])
 
-        elif prediction == "ddos":
-            prediction_stats["ddos_count"] += 1
-
-        prediction_stats["confidence_sum"] += confidence
-
-        prediction_stats["history"].insert(0, {
-            "id": prediction_stats["total_flows"],
-            "time": datetime.now().strftime("%H:%M:%S"),
-            "prediction": prediction,
-            "result": "DDoS" if prediction == "ddos" else "Benign",
-            "confidence": confidence,
-            "model": model_name,
-            "port": features.get("Dst Port", 0),
-            "packets": features.get("Flow Pkts/s", 0)
-        })
-
-        prediction_stats["history"] = (
-            prediction_stats["history"][:50]
-        )
+    return {
+        "id": row["id"],
+        "date": moment.strftime("%Y-%m-%d"),
+        "time": moment.strftime("%H:%M:%S"),
+        "prediction": row["prediction"],
+        "result": "DDoS" if row["prediction"] == "ddos" else "Benign",
+        "confidence": row["confidence"],
+        "model": row["model"],
+        "port": row["port"],
+        "packets": row["packets"],
+        "source": row["source"]
+    }
 
 
 # ==========================================
@@ -367,6 +420,8 @@ async def predict_batch(
 
         results = []
 
+        to_record = []
+
         for index, prediction in enumerate(predictions):
 
             prediction = str(prediction)
@@ -385,12 +440,14 @@ async def predict_batch(
 
             results.append(item)
 
-            record_prediction(
+            to_record.append((
                 prediction,
                 confidence,
                 model,
                 dataframe.iloc[index].to_dict()
-            )
+            ))
+
+        record_many(to_record, "batch")
 
         ddos_count = sum(
             item["prediction"].lower() == "ddos"
@@ -455,17 +512,324 @@ def get_stats():
 
     with stats_lock:
 
-        total = prediction_stats["total_flows"]
+        totals = db.execute(
+            "SELECT COUNT(*) AS n, "
+            "SUM(prediction = 'benign') AS benign, "
+            "SUM(prediction = 'ddos') AS ddos, "
+            "AVG(confidence) AS confidence "
+            "FROM predictions"
+        ).fetchone()
 
-        average_confidence = (
-            prediction_stats["confidence_sum"] / total
-            if total > 0 else 0
+        rows = db.execute(
+            "SELECT * FROM predictions ORDER BY id DESC LIMIT 50"
+        ).fetchall()
+
+    return {
+        "total_flows": totals["n"] or 0,
+        "benign_count": totals["benign"] or 0,
+        "ddos_count": totals["ddos"] or 0,
+        "average_confidence": totals["confidence"] or 0,
+        "history": [history_item(row) for row in rows]
+    }
+
+
+# ==========================================
+# HISTORY (filter, search, page)
+# ==========================================
+
+@app.get("/api/history")
+def get_history(
+    limit: int = Query(50, ge=1, le=10000),
+    offset: int = Query(0, ge=0),
+    verdict: Literal["benign", "ddos"] | None = None,
+    model: Literal["model_a", "model_b"] | None = None,
+    port: float | None = None
+):
+
+    where = []
+    params = []
+
+    if verdict:
+        where.append("prediction = ?")
+        params.append(verdict)
+
+    if model:
+        where.append("model = ?")
+        params.append(model)
+
+    if port is not None:
+        where.append("port = ?")
+        params.append(port)
+
+    clause = ("WHERE " + " AND ".join(where)) if where else ""
+
+    with stats_lock:
+
+        total = db.execute(
+            f"SELECT COUNT(*) FROM predictions {clause}",
+            params
+        ).fetchone()[0]
+
+        rows = db.execute(
+            f"SELECT * FROM predictions {clause} "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            params + [limit, offset]
+        ).fetchall()
+
+    return {
+        "total": total,
+        "items": [history_item(row) for row in rows]
+    }
+
+
+# ==========================================
+# ANALYTICS (aggregated from stored history)
+# ==========================================
+
+@app.get("/api/analytics")
+def get_analytics():
+
+    now = time.time()
+    start = (int(now // 60) - 59) * 60
+
+    with stats_lock:
+
+        timeline_rows = db.execute(
+            "SELECT CAST((ts - ?) / 60 AS INTEGER) AS bucket, "
+            "prediction, COUNT(*) AS n "
+            "FROM predictions WHERE ts >= ? "
+            "GROUP BY bucket, prediction",
+            (start, start)
+        ).fetchall()
+
+        confidence_rows = db.execute(
+            "SELECT MIN(9, MAX(0, CAST((confidence - 0.5) * 20 AS INTEGER))) "
+            "AS bin, prediction, COUNT(*) AS n "
+            "FROM predictions GROUP BY bin, prediction"
+        ).fetchall()
+
+        port_rows = db.execute(
+            "SELECT port, prediction, COUNT(*) AS n "
+            "FROM predictions WHERE port IS NOT NULL "
+            "GROUP BY port, prediction"
+        ).fetchall()
+
+        without_port = db.execute(
+            "SELECT COUNT(*) FROM predictions WHERE port IS NULL"
+        ).fetchone()[0]
+
+    timeline = []
+
+    for index in range(60):
+        label = datetime.fromtimestamp(start + index * 60)
+        timeline.append({
+            "time": label.strftime("%H:%M"),
+            "benign": 0,
+            "ddos": 0
+        })
+
+    for row in timeline_rows:
+        index = row["bucket"]
+        if 0 <= index < 60 and row["prediction"] in ("benign", "ddos"):
+            timeline[index][row["prediction"]] += row["n"]
+
+    confidence = []
+
+    for index in range(10):
+        low = 50 + index * 5
+        confidence.append({
+            "range": f"{low}-{low + 5}%",
+            "benign": 0,
+            "ddos": 0
+        })
+
+    for row in confidence_rows:
+        if row["prediction"] in ("benign", "ddos"):
+            confidence[row["bin"]][row["prediction"]] += row["n"]
+
+    ports = {}
+
+    for row in port_rows:
+        entry = ports.setdefault(
+            int(row["port"]),
+            {"port": str(int(row["port"])), "benign": 0, "ddos": 0}
         )
+        if row["prediction"] in ("benign", "ddos"):
+            entry[row["prediction"]] += row["n"]
 
-        return {
-            "total_flows": total,
-            "benign_count": prediction_stats["benign_count"],
-            "ddos_count": prediction_stats["ddos_count"],
-            "average_confidence": average_confidence,
-            "history": list(prediction_stats["history"])
+    top_ports = sorted(
+        ports.values(),
+        key=lambda item: item["benign"] + item["ddos"],
+        reverse=True
+    )[:8]
+
+    return {
+        "timeline": timeline,
+        "confidence": confidence,
+        "ports": top_ports,
+        "flows_without_port": without_port
+    }
+
+
+# ==========================================
+# FEATURE IMPORTANCE (read from the trained models)
+# ==========================================
+
+_importance_cache = {}
+
+
+def feature_importance_for(model_name):
+
+    if model_name in _importance_cache:
+        return _importance_cache[model_name]
+
+    model = MODELS[model_name]
+
+    try:
+
+        estimator = model[-1]
+
+        names = [
+            str(name).split("__", 1)[-1]
+            for name in model[:-1].get_feature_names_out()
+        ]
+
+        values = [float(v) for v in estimator.feature_importances_]
+
+        if len(names) != len(values):
+            raise ValueError("Feature count mismatch.")
+
+        total = sum(values) or 1.0
+
+        result = {
+            "available": True,
+            "features": sorted(
+                [
+                    {"feature": name, "importance": value / total}
+                    for name, value in zip(names, values)
+                ],
+                key=lambda item: item["importance"],
+                reverse=True
+            )
         }
+
+    except Exception as error:
+
+        result = {"available": False, "reason": str(error), "features": []}
+
+    _importance_cache[model_name] = result
+
+    return result
+
+
+@app.get("/api/feature-importance")
+def feature_importance():
+
+    return {
+        name: {
+            "name": MODEL_DETAILS[name]["name"],
+            "algorithm": MODEL_DETAILS[name]["algorithm"],
+            **feature_importance_for(name)
+        }
+        for name in MODELS
+    }
+
+
+# ==========================================
+# COMPARE BOTH MODELS ON ONE FLOW
+# ==========================================
+
+class CompareRequest(BaseModel):
+    features: dict[str, float]
+
+
+@app.post("/api/compare")
+def compare_models(request: CompareRequest):
+
+    try:
+
+        results = {
+            name: predict_one(request.features, name)
+            for name in MODELS
+        }
+
+    except ValueError as error:
+
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return {
+        "results": results,
+        "agree": len({r["prediction"] for r in results.values()}) == 1
+    }
+
+
+# ==========================================
+# EXPLAIN ONE VERDICT
+# ==========================================
+
+class ExplainRequest(BaseModel):
+    features: dict[str, float]
+    baseline: dict[str, float]
+    model: Literal["model_a", "model_b"] = "model_b"
+
+
+@app.post("/api/explain")
+def explain(request: ExplainRequest):
+
+    required = MODEL_FEATURES[request.model]
+
+    for label, values in (
+        ("features", request.features),
+        ("baseline", request.baseline)
+    ):
+
+        missing = [name for name in required if name not in values]
+
+        if missing:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Missing {label}: " + ", ".join(missing)
+            )
+
+        if not all(math.isfinite(values[name]) for name in required):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid numeric value in {label}."
+            )
+
+    actual = {name: request.features[name] for name in required}
+
+    rows = [actual]
+
+    for name in required:
+        changed = dict(actual)
+        changed[name] = request.baseline[name]
+        rows.append(changed)
+
+    model = MODELS[request.model]
+
+    classes = [str(c).lower() for c in model.classes_]
+
+    probabilities = model.predict_proba(
+        pd.DataFrame(rows, columns=required)
+    )[:, classes.index("ddos")]
+
+    base = float(probabilities[0])
+
+    effects = [
+        {
+            "feature": name,
+            "value": actual[name],
+            "baseline": request.baseline[name],
+            "effect": base - float(probabilities[index + 1])
+        }
+        for index, name in enumerate(required)
+    ]
+
+    effects.sort(key=lambda item: abs(item["effect"]), reverse=True)
+
+    return {
+        "model": request.model,
+        "ddos_probability": base,
+        "effects": effects[:10]
+    }

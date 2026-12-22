@@ -88,3 +88,62 @@ export async function getStats() {
 
   return handleResponse(response);
 }
+
+// Aggregated charts data (timeline, confidence, ports)
+export async function getAnalytics() {
+  const response = await fetch(`${API_BASE_URL}/api/analytics`);
+
+  return handleResponse(response);
+}
+
+// Stored prediction history with filters
+export async function getHistory({
+  limit = 50,
+  offset = 0,
+  verdict = "",
+  model = "",
+  port = ""
+} = {}) {
+  const params = new URLSearchParams({ limit, offset });
+
+  if (verdict) params.set("verdict", verdict);
+  if (model) params.set("model", model);
+  if (port !== "") params.set("port", port);
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/history?${params}`
+  );
+
+  return handleResponse(response);
+}
+
+// Feature importance read from the trained models
+export async function getFeatureImportance() {
+  const response = await fetch(
+    `${API_BASE_URL}/api/feature-importance`
+  );
+
+  return handleResponse(response);
+}
+
+// Run both models on the same flow
+export async function compareModels(features) {
+  const response = await fetch(`${API_BASE_URL}/api/compare`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ features })
+  });
+
+  return handleResponse(response);
+}
+
+// Which features moved one verdict
+export async function explainFlow(features, baseline, model) {
+  const response = await fetch(`${API_BASE_URL}/api/explain`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ features, baseline, model })
+  });
+
+  return handleResponse(response);
+}

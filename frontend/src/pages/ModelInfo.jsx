@@ -1,13 +1,21 @@
 
 import { useEffect, useState } from "react";
 
-import { getModelInfo } from "../utils/api";
+import { getModelInfo, getFeatureImportance } from "../utils/api";
+import ChartCard from "../components/ChartCard";
+import { RankedBars } from "../components/charts";
+import {
+  TEST_SET,
+  MODEL_METRICS,
+  FINGERPRINT_FEATURES
+} from "../utils/modelMetrics";
 
 export default function ModelInfo() {
 
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [importance, setImportance] = useState(null);
 
   async function loadInfo() {
 
@@ -18,6 +26,12 @@ export default function ModelInfo() {
       const response = await getModelInfo();
 
       setInfo(response);
+
+      try {
+        setImportance(await getFeatureImportance());
+      } catch {
+        setImportance(null);
+      }
 
     } catch (err) {
       setError(
@@ -147,6 +161,91 @@ export default function ModelInfo() {
         </div>
       </section>
 
+      <section className="section" aria-labelledby="quality-h">
+        <div className="section-title">
+          <h2 id="quality-h">Test results</h2>
+          <span className="aside">
+            {TEST_SET.flows.toLocaleString()} held-out flows ·{" "}
+            {TEST_SET.benign.toLocaleString()} benign, {TEST_SET.ddos.toLocaleString()} DDoS
+          </span>
+        </div>
+
+        <div className="quality">
+          {keys.map((key) => {
+            const metrics = MODEL_METRICS[key];
+            if (!metrics) return null;
+
+            return (
+              <div key={key}>
+                <div className="label">{models[key].name} accuracy</div>
+                <div className="figure">{(metrics.accuracy * 100).toFixed(2)}%</div>
+                <div className="label">macro F1 {metrics.f1Macro.toFixed(5)}</div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="finding">
+          <strong>Read the gap with care.</strong> Model A also reads{" "}
+          {FINGERPRINT_FEATURES.join(", ")}, which the notebook flags as
+          lab fingerprints of the CICDDoS2019 capture. Model B drops them and
+          scores lower, but depends less on how the dataset was recorded.
+          The notebook concludes the classes are very separable because of
+          the controlled lab conditions, so expect lower numbers on other
+          traffic.
+        </div>
+
+        <p className="chart-note">
+          Numbers copied from {TEST_SET.source}. They were not re-measured by this app.
+        </p>
+      </section>
+
+      <section className="section" aria-labelledby="imp-h">
+        <div className="section-title">
+          <h2 id="imp-h">What each model relies on</h2>
+          <span className="aside">Share of the model&rsquo;s learned importance, top 10</span>
+        </div>
+
+        <div className="chart-grid">
+          {keys.map((key) => {
+            const item = importance?.[key];
+            const top = (item?.features || []).slice(0, 10).map((f) => ({
+              feature: f.feature,
+              importance: f.importance
+            }));
+
+            return (
+              <ChartCard
+                key={key}
+                title={`${models[key].name} · ${models[key].algorithm}`}
+                tall
+                empty={
+                  !item?.available &&
+                  "Importance isn't available for this model."
+                }
+                note={
+                  models[key].algorithm === "LightGBM"
+                    ? "LightGBM importance counts how often a feature is used to split. It is not a causal effect."
+                    : "Random forest importance is how much a feature reduces impurity across the trees. It is not a causal effect."
+                }
+                table={{
+                  columns: ["Feature", "Importance"],
+                  rows: top.map((f) => [f.feature, `${(f.importance * 100).toFixed(1)}%`])
+                }}
+              >
+                <RankedBars
+                  data={top}
+                  labelKey="feature"
+                  valueKey="importance"
+                  name="Importance"
+                  format={(v) => `${(v * 100).toFixed(1)}%`}
+                />
+              </ChartCard>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="section" aria-labelledby="feat-h">
         <div className="section-title">
           <h2 id="feat-h">Features read</h2>
@@ -169,7 +268,12 @@ export default function ModelInfo() {
             <tbody>
               {allFeatures.map((name) => (
                 <tr key={name}>
-                  <td className="feature">{name}</td>
+                  <td className="feature">
+                    {name}
+                    {FINGERPRINT_FEATURES.includes(name) && (
+                      <span style={{ color: "var(--ink-3)", fontFamily: "var(--font-sans)" }}> · lab fingerprint</span>
+                    )}
+                  </td>
                   {keys.map((key) =>
                     has(key, name) ? (
                       <td key={key} className="yes">
